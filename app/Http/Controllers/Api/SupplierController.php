@@ -44,9 +44,11 @@ class SupplierController extends Controller
 
     public function index(Request $request): JsonResponse
     {
+        $searchTerm = trim($request->string('q')->toString());
+
         $q = Supplier::query()
             ->withCount(['proformas', 'requestSuppliers as request_suppliers_count'])
-            ->search($request->string('q')->toString() ?: null);
+            ->search($searchTerm !== '' ? $searchTerm : null);
 
         // Accept either camelCase (verificationStatus) or snake_case (verification_status)
         if ($status = $request->input('verification_status', $request->input('verificationStatus'))) {

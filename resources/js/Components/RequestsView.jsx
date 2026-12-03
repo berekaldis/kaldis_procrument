@@ -817,7 +817,7 @@ function CreateRequestDialog({
     const [categories, setCategories] = useState([]);
     const [categoryFilter, setCategoryFilter] = useState("all");
     const [statusFilter, setStatusFilter] = useState("all"); // "all" or "verified"
-    const [supplierSearch, setSupplierSearch] = useState("");
+    const [categorySearch, setCategorySearch] = useState("");
     const [supplierDropdownOpen, setSupplierDropdownOpen] = useState(false);
     const [localSuppliers, setLocalSuppliers] = useState(suppliers || []);
     const supplierDropdownRef = useRef(null);
@@ -858,30 +858,56 @@ function CreateRequestDialog({
         setSelectedSuppliers([]);
         setCategoryFilter("all");
         setStatusFilter("all");
-        setSupplierSearch("");
+        setCategorySearch("");
         setSupplierDropdownOpen(false);
     };
 
     const activeSuppliers = (localSuppliers || []).filter((s) => s.active !== false);
 
+    // Combine defined categories with any category tags used on active suppliers
+    const allCategoryNames = Array.from(
+        new Map(
+            [
+                ...categories.map((c) => c.name),
+                ...activeSuppliers.flatMap((s) =>
+                    (s.categoryTags || "")
+                        .split(",")
+                        .map((t) => t.trim())
+                        .filter(Boolean)
+                ),
+            ]
+                .filter(Boolean)
+                .map((name) => [name.toLowerCase(), name])
+        ).values()
+    );
+
+    const matchingCategories = categorySearch.trim()
+        ? allCategoryNames.filter((name) =>
+              name.toLowerCase().includes(categorySearch.trim().toLowerCase())
+          )
+        : allCategoryNames;
+
     const filteredSuppliers = activeSuppliers.filter((s) => {
         if (statusFilter === "verified" && s.verificationStatus !== "verified") {
             return false;
         }
+        const tags = (s.categoryTags || "")
+            .split(",")
+            .map((t) => t.trim().toLowerCase())
+            .filter(Boolean);
+
         if (categoryFilter !== "all") {
-            const tags = (s.categoryTags || "").split(",").map((t) => t.trim().toLowerCase());
             if (!tags.includes(categoryFilter.toLowerCase())) {
                 return false;
             }
         }
-        if (!supplierSearch.trim()) return true;
-        const q = supplierSearch.toLowerCase();
-        return (
-            (s.legalName || "").toLowerCase().includes(q) ||
-            (s.contactName || "").toLowerCase().includes(q) ||
-            (s.tin || "").toLowerCase().includes(q) ||
-            (s.categoryTags || "").toLowerCase().includes(q)
-        );
+        if (categorySearch.trim()) {
+            const q = categorySearch.trim().toLowerCase();
+            if (!tags.some((t) => t.includes(q))) {
+                return false;
+            }
+        }
+        return true;
     });
 
     const addItem = () =>
@@ -1224,22 +1250,42 @@ function CreateRequestDialog({
                             {/* Dropdown Content - Rendered inline so it never clips! */}
                             {supplierDropdownOpen && (
                                 <div className="mt-2 border border-border rounded-xl bg-card shadow-sm overflow-hidden animate-procurement-scale-in">
-                                    {/* Search & Actions Header */}
+                                    {/* Search Categories & Actions Header */}
                                     <div className="p-3 border-b bg-muted/20 space-y-2.5">
                                         <div className="relative">
                                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
                                             <Input
-                                                placeholder="Search suppliers by legal name, category, or TIN…"
-                                                value={supplierSearch}
-                                                onChange={(e) => setSupplierSearch(e.target.value)}
-                                                className="pl-8.5 h-8.5 text-xs"
+                                                placeholder="Search categories…"
+                                                value={categorySearch}
+                                                onChange={(e) => {
+                                                    const val = e.target.value;
+                                                    setCategorySearch(val);
+                                                    if (
+                                                        categoryFilter !== "all" &&
+                                                        val.trim() &&
+                                                        !categoryFilter.toLowerCase().includes(val.trim().toLowerCase())
+                                                    ) {
+                                                        setCategoryFilter("all");
+                                                    }
+                                                }}
+                                                className="pl-8.5 pr-8 h-8.5 text-xs"
                                                 autoFocus
                                             />
+                                            {categorySearch && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setCategorySearch("")}
+                                                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                                                    aria-label="Clear category search"
+                                                >
+                                                    <X className="h-3.5 w-3.5" />
+                                                </button>
+                                            )}
                                         </div>
 
                                         <div className="flex items-center justify-between flex-wrap gap-2 text-xs">
                                             {/* Status Filter + Category Filter Chips */}
-                                            <div className="flex flex-wrap items-center gap-1">
+                                            <div className="flex flex-wrap items-center gap-1 max-h-24 overflow-y-auto flex-1">
                                                 <button
                                                     type="button"
                                                     onClick={() => setStatusFilter(statusFilter === "all" ? "verified" : "all")}
@@ -1264,21 +1310,28 @@ function CreateRequestDialog({
                                                 >
                                                     All Categories
                                                 </button>
-                                                {categories.slice(0, 6).map((c) => (
+                                                {matchingCategories.map((name) => (
                                                     <button
-                                                        key={c.id}
+                                                        key={name}
                                                         type="button"
-                                                        onClick={() => setCategoryFilter(c.name)}
+                                                        onClick={() =>
+                                                            setCategoryFilter(categoryFilter === name ? "all" : name)
+                                                        }
                                                         className={cn(
                                                             "px-2 py-0.5 rounded text-[11px] font-medium transition-colors border",
-                                                            categoryFilter === c.name
+                                                            categoryFilter === name
                                                                 ? "bg-primary text-primary-foreground border-primary"
                                                                 : "bg-background text-muted-foreground border-border hover:bg-accent"
                                                         )}
                                                     >
-                                                        {c.name}
+                                                        {name}
                                                     </button>
                                                 ))}
+                                                {categorySearch.trim() && matchingCategories.length === 0 && (
+                                                    <span className="text-[11px] text-muted-foreground italic px-1">
+                                                        No matching categories
+                                                    </span>
+                                                )}
                                             </div>
 
                                             <Button
@@ -1286,7 +1339,7 @@ function CreateRequestDialog({
                                                 size="sm"
                                                 variant="ghost"
                                                 onClick={selectAllFiltered}
-                                                className="h-6 text-[11px] px-2 text-primary font-medium"
+                                                className="h-6 text-[11px] px-2 text-primary font-medium shrink-0"
                                             >
                                                 {filteredSuppliers.length > 0 && filteredSuppliers.every((s) => selectedSuppliers.includes(s.id))
                                                     ? "Deselect All"
@@ -1299,7 +1352,7 @@ function CreateRequestDialog({
                                     <div className="max-h-56 overflow-y-auto p-2">
                                         {filteredSuppliers.length === 0 ? (
                                             <div className="p-6 text-center text-xs text-muted-foreground">
-                                                No suppliers found matching your search or filters.
+                                                No suppliers found matching the selected category or filters.
                                             </div>
                                         ) : (
                                             <div className="grid sm:grid-cols-2 gap-1.5">

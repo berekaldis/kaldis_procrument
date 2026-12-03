@@ -75,4 +75,39 @@ class SupplierApiTest extends TestCase
 
         $this->assertDatabaseHas('categories', ['name' => 'Packaging & Box Supplies']);
     }
+
+    public function test_can_search_suppliers_by_name_tin_contact_and_category(): void
+    {
+        Supplier::create([
+            'legal_name' => 'Abyssinia Coffee Traders PLC',
+            'tin' => '0011223344',
+            'category_tags' => 'Coffee Beans, Packaging',
+            'contact_name' => 'Abebe Kebede',
+            'contact_phone' => '+251911223344',
+            'verification_status' => 'verified',
+        ]);
+
+        Supplier::create([
+            'legal_name' => 'Rift Valley Produce',
+            'tin' => '9988776655',
+            'category_tags' => 'Vegetables, Fruits',
+            'contact_name' => 'Sara Tadesse',
+            'verification_status' => 'unverified',
+        ]);
+
+        $byName = $this->actingAs($this->admin)->getJson('/api/suppliers?q=%20Abyssinia%20&page=1&perPage=20');
+        $byName->assertOk();
+        $byName->assertJsonCount(1);
+        $byName->assertJsonFragment(['legalName' => 'Abyssinia Coffee Traders PLC']);
+
+        $byCategory = $this->actingAs($this->admin)->getJson('/api/suppliers?q=Vegetables&page=1&perPage=20');
+        $byCategory->assertOk();
+        $byCategory->assertJsonCount(1);
+        $byCategory->assertJsonFragment(['legalName' => 'Rift Valley Produce']);
+
+        $byTin = $this->actingAs($this->admin)->getJson('/api/suppliers?q=001122&page=1&perPage=20');
+        $byTin->assertOk();
+        $byTin->assertJsonCount(1);
+        $byTin->assertJsonFragment(['legalName' => 'Abyssinia Coffee Traders PLC']);
+    }
 }

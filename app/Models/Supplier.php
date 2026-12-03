@@ -47,18 +47,23 @@ class Supplier extends Model
 
     public function scopeSearch(Builder $q, ?string $term): Builder
     {
-        if (empty($term)) {
+        $term = trim((string) $term);
+        if ($term === '') {
             return $q;
         }
 
         return $q->where(function (Builder $inner) use ($term) {
-            $term = "%{$term}%";
-            $inner->orWhere('legal_name', 'like', $term)
-                ->orWhere('trade_name', 'like', $term)
-                ->orWhere('tin', 'like', $term)
-                ->orWhere('contact_name', 'like', $term)
-                ->orWhere('contact_phone', 'like', $term)
-                ->orWhere('contact_email', 'like', $term);
+            $like = "%{$term}%";
+            $inner->orWhere('legal_name', 'like', $like)
+                ->orWhere('trade_name', 'like', $like)
+                ->orWhere('tin', 'like', $like)
+                ->orWhere('vat_no', 'like', $like)
+                ->orWhere('trade_license_no', 'like', $like)
+                ->orWhere('category_tags', 'like', $like)
+                ->orWhere('contact_name', 'like', $like)
+                ->orWhere('contact_phone', 'like', $like)
+                ->orWhere('contact_email', 'like', $like)
+                ->orWhere('telegram_username', 'like', $like);
         });
     }
 }

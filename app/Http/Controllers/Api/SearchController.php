@@ -24,9 +24,13 @@ class SearchController extends Controller
         $like = "%{$term}%";
 
         $suppliers = $user->canPermission(Permission::SUPPLIERS_VIEW)
-            ? Supplier::where('legal_name', 'like', $like)
-                ->orWhere('trade_name', 'like', $like)
-                ->orWhere('tin', 'like', $like)
+            ? Supplier::where(function ($q) use ($like) {
+                $q->where('legal_name', 'like', $like)
+                    ->orWhere('trade_name', 'like', $like)
+                    ->orWhere('tin', 'like', $like)
+                    ->orWhere('category_tags', 'like', $like)
+                    ->orWhere('contact_name', 'like', $like);
+            })
                 ->limit(5)
                 ->get(['id', 'legal_name', 'trade_name'])
                 ->map(fn ($s) => ['id' => $s->id, 'legalName' => $s->legal_name, 'tradeName' => $s->trade_name])

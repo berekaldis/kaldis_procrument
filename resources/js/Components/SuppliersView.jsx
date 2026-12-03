@@ -110,6 +110,7 @@ export function SuppliersView() {
     const [catSearch, setCatSearch] = useState("");
     const [catDropdownOpen, setCatDropdownOpen] = useState(false);
     const catDropdownRef = useRef(null);
+    const loadAbortRef = useRef(null);
 
     useEffect(() => {
         if (!catDropdownOpen) return;
@@ -147,37 +148,50 @@ export function SuppliersView() {
 
     const buildParams = useCallback(() => {
         const params = new URLSearchParams();
-        if (q) params.set("q", q);
+        const trimmed = q.trim();
+        if (trimmed) params.set("q", trimmed);
         if (statusFilter !== "all") params.set("verificationStatus", statusFilter);
         if (linkedFilter !== "all") params.set("telegramLinked", linkedFilter);
         return params;
     }, [q, statusFilter, linkedFilter]);
 
     const load = useCallback(async () => {
+        if (loadAbortRef.current) {
+            loadAbortRef.current.abort();
+        }
+        const controller = new AbortController();
+        loadAbortRef.current = controller;
+
         setLoading(true);
         try {
             const params = buildParams();
             params.set("page", String(page));
             params.set("perPage", "20");
-            const { data, meta: m } = await apiPaged(`/api/suppliers?${params.toString()}`);
+            const { data, meta: m } = await apiPaged(`/api/suppliers?${params.toString()}`, {
+                signal: controller.signal,
+            });
             setSuppliers(data);
             setMeta(m);
             setSelectedIds([]);
         } catch (e) {
+            if (e.name === "AbortError") return;
             toast({ title: "Failed to load suppliers", description: e.message, variant: "destructive" });
         } finally {
-            setLoading(false);
+            if (loadAbortRef.current === controller) {
+                setLoading(false);
+            }
         }
     }, [buildParams, page, toast]);
 
     useEffect(() => {
-        const t = setTimeout(load, 250);
-        return () => clearTimeout(t);
+        const t = setTimeout(load, 200);
+        return () => {
+            clearTimeout(t);
+            if (loadAbortRef.current) {
+                loadAbortRef.current.abort();
+            }
+        };
     }, [load]);
-
-    useEffect(() => {
-        setPage(1);
-    }, [q, statusFilter, linkedFilter]);
 
     const exportCsv = async () => {
         try {
@@ -331,17 +345,33 @@ export function SuppliersView() {
     return (
         <div className="space-y-4">
             {/* Toolbar */}
-            <div className="flex flex-col sm:flex-row gap-3 sm:items-center">
-                <div className="relative flex-1">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <div className="flex flex-wrap gap-3 items-center">
+                <div className="relative flex-1 min-w-[220px]">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
                     <Input
-                        placeholder="Search by name, TIN, contact…"
+                        placeholder="Search by name, category, TIN, contact…"
                         value={q}
-                        onChange={(e) => setQ(e.target.value)}
-                        className="pl-9"
+                        onChange={(e) => {
+                            setQ(e.target.value);
+                            setPage(1);
+                        }}
+                        className="pl-9 pr-8"
                     />
+                    {q && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setQ("");
+                                setPage(1);
+                            }}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                            aria-label="Clear search"
+                        >
+                            <X className="h-3.5 w-3.5" />
+                        </button>
+                    )}
                 </div>
-                <Select value={statusFilter} onValueChange={setStatusFilter}>
+                <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v); setPage(1); }}>
                     <SelectTrigger className="w-full sm:w-44">
                         <SelectValue placeholder="Verification" />
                     </SelectTrigger>
@@ -352,7 +382,7 @@ export function SuppliersView() {
                         <SelectItem value="verified">Verified</SelectItem>
                     </SelectContent>
                 </Select>
-                <Select value={linkedFilter} onValueChange={setLinkedFilter}>
+                <Select value={linkedFilter} onValueChange={(v) => { setLinkedFilter(v); setPage(1); }}>
                     <SelectTrigger className="w-full sm:w-44">
                         <SelectValue placeholder="Telegram" />
                     </SelectTrigger>

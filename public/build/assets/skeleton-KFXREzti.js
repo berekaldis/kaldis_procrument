@@ -1,0 +1,1 @@
+import{j as t}from"./app-BlU_plkS.js";import{p as o}from"./App-CtCJtFRh.js";function m({className:e,...s}){return t.jsx("div",{className:o("animate-pulse rounded-md bg-slate-200/70",e),...s})}export{m as S};
