@@ -13,6 +13,14 @@ if (typeof window !== 'undefined') {
     window.addEventListener('afterprint', () => {
         document.body.classList.remove('kaldi-printing');
     });
+    window.addEventListener('vite:preloadError', () => {
+        const key = 'kaldi-chunk-reload';
+        const last = Number(sessionStorage.getItem(key) || 0);
+        if (Date.now() - last > 10000) {
+            sessionStorage.setItem(key, String(Date.now()));
+            window.location.reload();
+        }
+    });
 }
 
 createInertiaApp({
@@ -20,7 +28,7 @@ createInertiaApp({
     resolve: (name) =>
         resolvePageComponent(
             `./Pages/${name}.jsx`,
-            import.meta.glob('./Pages/**/*.jsx')
+            import.meta.glob('./Pages/**/*.jsx', { eager: true })
         ),
     setup({ el, App, props }) {
         createRoot(el).render(

@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useMemo, lazy, Suspense, Component } from "react";
+import { useEffect, useState, useCallback, useMemo, Component } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
     LayoutDashboard, Building2, FileText, Inbox, Bell, History, Send,
@@ -11,24 +11,19 @@ import { useTheme } from "../hooks/use-theme";
 import { useLanguage } from "../hooks/use-language";
 import { useSidebar } from "../hooks/use-sidebar";
 
-// LoginView renders first for every logged-out visitor — keep it in the main
-// bundle. Every other section is lazy-loaded per-route so the initial JS
-// payload only includes the view the user actually lands on.
 import { LoginView } from "../Components/LoginView";
 import { GlobalSearch } from "../Components/GlobalSearch";
 import { ProfileDialog } from "../Components/ProfileDialog";
 import { Toaster } from "../Components/Toaster";
-import { Spinner } from "../Components/ui/spinner.jsx";
-
-const DashboardView = lazy(() => import("../Components/DashboardView").then((m) => ({ default: m.DashboardView || m.default })));
-const SuppliersView = lazy(() => import("../Components/SuppliersView").then((m) => ({ default: m.SuppliersView || m.default })));
-const RequestsView = lazy(() => import("../Components/RequestsView").then((m) => ({ default: m.RequestsView || m.default })));
-const ProformasView = lazy(() => import("../Components/ProformasView").then((m) => ({ default: m.ProformasView || m.default })));
-const NotificationsView = lazy(() => import("../Components/NotificationsView").then((m) => ({ default: m.NotificationsView || m.default })));
-const AuditView = lazy(() => import("../Components/AuditView").then((m) => ({ default: m.AuditView || m.default })));
-const OutboxView = lazy(() => import("../Components/OutboxView").then((m) => ({ default: m.OutboxView || m.default })));
-const SettingsView = lazy(() => import("../Components/SettingsView").then((m) => ({ default: m.SettingsView || m.default })));
-const UsersView = lazy(() => import("../Components/UsersView").then((m) => ({ default: m.UsersView || m.default })));
+import { DashboardView } from "../Components/DashboardView";
+import { SuppliersView } from "../Components/SuppliersView";
+import { RequestsView } from "../Components/RequestsView";
+import { ProformasView } from "../Components/ProformasView";
+import { NotificationsView } from "../Components/NotificationsView";
+import { AuditView } from "../Components/AuditView";
+import { OutboxView } from "../Components/OutboxView";
+import { SettingsView } from "../Components/SettingsView";
+import { UsersView } from "../Components/UsersView";
 
 class ViewErrorBoundary extends Component {
     constructor(props) {
@@ -48,35 +43,30 @@ class ViewErrorBoundary extends Component {
     }
     render() {
         if (this.state.hasError) {
+            const msg = this.state.error?.message || "";
+            const isChunkError = /dynamically imported module|ChunkLoadError|Loading chunk/i.test(msg);
             return (
                 <div className="p-8 text-center space-y-3">
                     <p className="text-sm font-semibold text-rose-600">Failed to load view</p>
-                    <p className="text-xs text-muted-foreground">{this.state.error?.message}</p>
+                    <p className="text-xs text-muted-foreground">{msg}</p>
                     <button
                         type="button"
-                        onClick={() => this.setState({ hasError: false, error: null })}
+                        onClick={() => {
+                            if (isChunkError) {
+                                window.location.reload();
+                            } else {
+                                this.setState({ hasError: false, error: null });
+                            }
+                        }}
                         className="px-3 py-1.5 text-xs bg-primary text-primary-foreground rounded-md shadow-xs"
                     >
-                        Try Again
+                        {isChunkError ? "Reload Page" : "Try Again"}
                     </button>
                 </div>
             );
         }
         return this.props.children;
     }
-}
-
-function ViewFallback() {
-    return (
-        <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.2, delay: 0.1 }}
-            className="grid place-items-center py-24 text-muted-foreground"
-        >
-            <Spinner className="h-6 w-6" />
-        </motion.div>
-    );
 }
 
 const NAV = [
@@ -163,26 +153,6 @@ export default function App({ auth: initialAuth }) {
         const t = setInterval(loadNotifications, 15000);
         return () => clearInterval(t);
     }, [bootstrapped, loadNotifications]);
-
-    // Prefetch primary views in idle time so switching between tabs is instantaneous
-    useEffect(() => {
-        if (!user) return;
-        const prefetch = () => {
-            import("../Components/DashboardView");
-            import("../Components/SuppliersView");
-            import("../Components/RequestsView");
-            import("../Components/ProformasView");
-        };
-        if (typeof window !== "undefined") {
-            if ("requestIdleCallback" in window) {
-                const id = window.requestIdleCallback(prefetch, { timeout: 2000 });
-                return () => window.cancelIdleCallback?.(id);
-            } else {
-                const t = setTimeout(prefetch, 800);
-                return () => clearTimeout(t);
-            }
-        }
-    }, [user]);
 
     const goTo = (s) => { setSection(s); setMobileNavOpen(false); };
     const handleLogin = (u) => { setUser(u); setSection("dashboard"); setBootstrapped(false); };
@@ -444,17 +414,15 @@ export default function App({ auth: initialAuth }) {
                             transition={{ duration: 0.18, ease: "easeOut" }}
                         >
                             <ViewErrorBoundary section={section}>
-                                <Suspense fallback={<ViewFallback />}>
-                                    {section === "dashboard" && <DashboardView onNavigate={goTo} currentUser={user} />}
-                                    {section === "suppliers" && <SuppliersView />}
-                                    {section === "requests" && <RequestsView onNavigate={goTo} />}
-                                    {section === "proformas" && <ProformasView />}
-                                    {section === "notifications" && <NotificationsView onChange={loadNotifications} />}
-                                    {section === "audit" && <AuditView />}
-                                    {section === "outbox" && <OutboxView />}
-                                    {section === "users" && <UsersView currentUser={user} />}
-                                    {section === "settings" && <SettingsView />}
-                                </Suspense>
+                                {section === "dashboard" && <DashboardView onNavigate={goTo} currentUser={user} />}
+                                {section === "suppliers" && <SuppliersView />}
+                                {section === "requests" && <RequestsView onNavigate={goTo} />}
+                                {section === "proformas" && <ProformasView />}
+                                {section === "notifications" && <NotificationsView onChange={loadNotifications} />}
+                                {section === "audit" && <AuditView />}
+                                {section === "outbox" && <OutboxView />}
+                                {section === "users" && <UsersView currentUser={user} />}
+                                {section === "settings" && <SettingsView />}
                             </ViewErrorBoundary>
                         </motion.div>
                     </AnimatePresence>
