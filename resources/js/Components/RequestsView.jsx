@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useState, useCallback } from "react";
 import {
     FileText,
     Plus,
@@ -487,7 +487,7 @@ export function RequestsView({ onNavigate }) {
                             </DialogHeader>
 
                             {/* Scrollable Body */}
-                            <div className="flex-1 overflow-y-auto space-y-4 pr-1 py-1 kaldi-print-area text-xs">
+                            <div className="flex-1 min-h-0 overflow-y-auto space-y-4 pr-1 py-1 kaldi-print-area text-xs">
                                 <div className="kaldi-print-only border-b-2 border-slate-900 pb-3 mb-4">
                                     <div className="flex items-center justify-between">
                                         <div>
@@ -818,9 +818,8 @@ function CreateRequestDialog({
     const [categoryFilter, setCategoryFilter] = useState("all");
     const [statusFilter, setStatusFilter] = useState("all"); // "all" or "verified"
     const [categorySearch, setCategorySearch] = useState("");
-    const [supplierDropdownOpen, setSupplierDropdownOpen] = useState(false);
+    const [supplierDropdownOpen, setSupplierDropdownOpen] = useState(true);
     const [localSuppliers, setLocalSuppliers] = useState(suppliers || []);
-    const supplierDropdownRef = useRef(null);
 
     useEffect(() => {
         if (suppliers?.length) {
@@ -829,18 +828,8 @@ function CreateRequestDialog({
     }, [suppliers]);
 
     useEffect(() => {
-        if (!supplierDropdownOpen) return;
-        const handleOutsideClick = (e) => {
-            if (supplierDropdownRef.current && !supplierDropdownRef.current.contains(e.target)) {
-                setSupplierDropdownOpen(false);
-            }
-        };
-        document.addEventListener("mousedown", handleOutsideClick);
-        return () => document.removeEventListener("mousedown", handleOutsideClick);
-    }, [supplierDropdownOpen]);
-
-    useEffect(() => {
         if (open) {
+            setSupplierDropdownOpen(true);
             api("/api/categories").then((d) => setCategories(d.categories || [])).catch(() => {});
             api("/api/suppliers")
                 .then((d) => setLocalSuppliers(Array.isArray(d) ? d : (d.data || [])))
@@ -859,7 +848,7 @@ function CreateRequestDialog({
         setCategoryFilter("all");
         setStatusFilter("all");
         setCategorySearch("");
-        setSupplierDropdownOpen(false);
+        setSupplierDropdownOpen(true);
     };
 
     const activeSuppliers = (localSuppliers || []).filter((s) => s.active !== false);
@@ -1010,7 +999,7 @@ function CreateRequestDialog({
                     </DialogDescription>
                 </DialogHeader>
 
-                <div className="flex-1 overflow-y-auto space-y-5 py-3 pr-1">
+                <div className="flex-1 min-h-0 overflow-y-auto space-y-5 py-3 pr-2 pb-6">
                     {/* RFQ General Info */}
                     <div className="grid sm:grid-cols-2 gap-3.5">
                         <div className="sm:col-span-2">
@@ -1041,7 +1030,7 @@ function CreateRequestDialog({
                             <Label className="text-xs font-semibold mb-1 block">
                                 Payment Terms <span className="text-rose-500">*</span>
                             </Label>
-                            <div className="flex items-center gap-2 h-9.5">
+                            <div className="flex flex-wrap items-center gap-2 min-h-9.5">
                                 <div className="inline-flex rounded-lg border p-0.5 bg-muted/40">
                                     <button
                                         type="button"
@@ -1202,8 +1191,8 @@ function CreateRequestDialog({
                             </div>
                         </div>
 
-                        {/* Multi-Select Dropdown Combobox */}
-                        <div ref={supplierDropdownRef}>
+                        {/* Multi-Select Suppliers Picker */}
+                        <div>
                             <div
                                 role="button"
                                 tabIndex={0}
@@ -1269,7 +1258,6 @@ function CreateRequestDialog({
                                                     }
                                                 }}
                                                 className="pl-8.5 pr-8 h-8.5 text-xs"
-                                                autoFocus
                                             />
                                             {categorySearch && (
                                                 <button
