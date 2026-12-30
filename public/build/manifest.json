@@ -6,7 +6,7 @@
     "isDynamicEntry": true
   },
   "resources/css/app.css": {
-    "file": "assets/app-7Ww5EbG3.css",
+    "file": "assets/app-BeBIlzG3.css",
     "src": "resources/css/app.css",
     "isEntry": true,
     "name": "app",
@@ -15,7 +15,7 @@
     ]
   },
   "resources/js/app.jsx": {
-    "file": "assets/app-hxMdo8v5.js",
+    "file": "assets/app-DRcjsLF3.js",
     "name": "app",
     "src": "resources/js/app.jsx",
     "isEntry": true,
@@ -24,7 +24,7 @@
       "node_modules/xlsx/xlsx.mjs"
     ],
     "css": [
-      "assets/app-7Ww5EbG3.css"
+      "assets/app-BeBIlzG3.css"
     ]
   }
 }

@@ -15,6 +15,7 @@ import { LoginView } from "../Components/LoginView";
 import { GlobalSearch } from "../Components/GlobalSearch";
 import { ProfileDialog } from "../Components/ProfileDialog";
 import { Toaster } from "../Components/Toaster";
+import { Spinner } from "../Components/ui/spinner.jsx";
 import { DashboardView } from "../Components/DashboardView";
 import { SuppliersView } from "../Components/SuppliersView";
 import { RequestsView } from "../Components/RequestsView";
