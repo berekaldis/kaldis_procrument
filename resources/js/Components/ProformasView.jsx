@@ -20,6 +20,9 @@ import {
     LayoutGrid,
     List,
     Trash2,
+    Upload,
+    ExternalLink,
+    FileType,
 } from "lucide-react";
 import { Spinner } from "./ui/spinner.jsx";
 import { Card } from "./ui/card.jsx";
@@ -74,7 +77,9 @@ export function ProformasView() {
     const [detailFull, setDetailFull] = useState(null);
     const [notes, setNotes] = useState("");
     const [itemsDraft, setItemsDraft] = useState([]);
+    const [itemsFromRequest, setItemsFromRequest] = useState(false);
     const [savingItems, setSavingItems] = useState(false);
+    const [uploadingFile, setUploadingFile] = useState(false);
     const [manualOpen, setManualOpen] = useState(false);
     const [compareIds, setCompareIds] = useState([]);
     const [compareOpen, setCompareOpen] = useState(false);
@@ -133,11 +138,28 @@ export function ProformasView() {
         setDetailFull(null);
         setNotes("");
         setItemsDraft([]);
+        setItemsFromRequest(false);
         try {
             const full = await api(`/api/proformas/${p.id}`);
             setDetailFull(full);
             setNotes(full.notes || "");
-            setItemsDraft(full.items && full.items.length ? full.items : []);
+            if (full.items && full.items.length > 0) {
+                setItemsDraft(full.items);
+                setItemsFromRequest(false);
+            } else if (full.request?.items && full.request.items.length > 0) {
+                setItemsDraft(
+                    full.request.items.map((ri) => ({
+                        itemName: ri.itemName || "",
+                        quantity: Number(ri.quantity) || 1,
+                        unit: ri.unit || "pcs",
+                        unitPrice: "",
+                    }))
+                );
+                setItemsFromRequest(true);
+            } else {
+                setItemsDraft([]);
+                setItemsFromRequest(false);
+            }
         } catch {}
     };
 
@@ -191,13 +213,43 @@ export function ProformasView() {
                 body: JSON.stringify({ items: cleaned }),
             });
             setDetailFull(updated);
+            setDetail((prev) => (prev ? { ...prev, ...updated } : prev));
             setItemsDraft(updated.items || []);
+            setItemsFromRequest(false);
             toast({ title: "Pricing saved", description: `Total: ${fmtMoney(updated.totalAmount)} ${updated.currency || "ETB"}` });
             await load();
         } catch (e) {
             toast({ title: "Failed to save pricing", description: e.message, variant: "destructive" });
         } finally {
             setSavingItems(false);
+        }
+    };
+
+    const uploadDetailAttachment = async (selectedFile) => {
+        if (!detail || !selectedFile) return;
+        setUploadingFile(true);
+        try {
+            const form = new FormData();
+            form.append("file", selectedFile);
+            const res = await fetch(`/api/proformas/${detail.id}/attachment`, {
+                method: "POST",
+                body: form,
+                credentials: "same-origin",
+                headers: { Accept: "application/json" },
+            });
+            if (!res.ok) {
+                const j = await res.json().catch(() => ({}));
+                throw new Error(j.error || j.message || `Upload failed (${res.status})`);
+            }
+            const updated = await res.json();
+            setDetailFull(updated);
+            setDetail((prev) => (prev ? { ...prev, ...updated } : prev));
+            toast({ title: "Proforma file attached", description: updated.fileName });
+            await load();
+        } catch (e) {
+            toast({ title: "Upload failed", description: e.message, variant: "destructive" });
+        } finally {
+            setUploadingFile(false);
         }
     };
 
@@ -278,9 +330,9 @@ export function ProformasView() {
                     </Button>
                 )}
                 {userCan(user, "proformas.review") && (
-                    <Button variant="outline" onClick={() => setManualOpen(true)} className="shrink-0">
-                        <PhoneCall className="h-4 w-4 mr-1" />
-                        Log Manual Response
+                    <Button onClick={() => setManualOpen(true)} className="shrink-0">
+                        <Upload className="h-4 w-4 mr-1.5" />
+                        Attach / Log Proforma
                     </Button>
                 )}
             </div>
@@ -305,12 +357,12 @@ export function ProformasView() {
                     <EmptyState
                         icon={Inbox}
                         title="No proformas yet"
-                        description="Proformas submitted by suppliers via Telegram will appear here."
+                        description="Proformas submitted by suppliers via Telegram or attached manually will appear here."
                         action={
                             userCan(user, "proformas.review") && (
-                                <Button variant="outline" onClick={() => setManualOpen(true)}>
-                                    <PhoneCall className="h-4 w-4 mr-1" />
-                                    Log Manual Response
+                                <Button onClick={() => setManualOpen(true)}>
+                                    <Upload className="h-4 w-4 mr-1.5" />
+                                    Attach / Log Proforma
                                 </Button>
                             )
                         }
@@ -353,7 +405,7 @@ export function ProformasView() {
                                     </div>
                                     <div className="flex items-start gap-3 mb-2">
                                         <div className="grid place-items-center h-10 w-10 rounded-md bg-gold-50 text-gold-700 dark:bg-gold-900/40 dark:text-gold-300 shrink-0">
-                                            <FileIcon type={p.fileType} />
+                                            <FileIcon type={p.fileType} fileName={p.fileName} />
                                         </div>
                                         <div className="min-w-0 flex-1">
                                             <div className="font-medium text-sm truncate">{p.supplier.legalName}</div>
@@ -362,12 +414,18 @@ export function ProformasView() {
                                             </div>
                                         </div>
                                     </div>
+                                    {p.filePath && (
+                                        <div className="inline-flex items-center gap-1.5 text-[11px] text-brand-700 dark:text-gold-300 bg-brand-50/70 dark:bg-gold-950/30 border border-brand-200/60 dark:border-gold-800/40 rounded px-2 py-0.5 mb-2 max-w-full">
+                                            <Paperclip className="h-3 w-3 shrink-0" />
+                                            <span className="truncate">{p.fileName || "Attached Proforma"}</span>
+                                        </div>
+                                    )}
                                     {p.totalAmount != null ? (
                                         <div className="text-sm font-semibold text-brand-700 dark:text-gold-300 tabular-nums">
                                             {fmtMoney(p.totalAmount)} {p.currency || "ETB"}
                                         </div>
                                     ) : p.message ? (
-                                        <p className="text-xs text-muted-foreground line-clamp-2 mt-2 whitespace-pre-wrap">
+                                        <p className="text-xs text-muted-foreground line-clamp-2 mt-1 whitespace-pre-wrap">
                                             {p.message}
                                         </p>
                                     ) : null}
@@ -566,8 +624,15 @@ export function ProformasView() {
 
                                 <div>
                                     <div className="flex items-center justify-between mb-2">
-                                        <div className="text-xs text-muted-foreground uppercase tracking-wide font-semibold">
-                                            Priced Line Items
+                                        <div className="flex items-center gap-2 flex-wrap">
+                                            <span className="text-xs text-muted-foreground uppercase tracking-wide font-semibold">
+                                                Priced Line Items
+                                            </span>
+                                            {itemsFromRequest && (
+                                                <span className="text-[11px] px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/50">
+                                                    Loaded from RFQ — enter prices & Save Pricing
+                                                </span>
+                                            )}
                                         </div>
                                         {userCan(user, "proformas.review") && (
                                             <div className="kaldi-no-print">
@@ -587,62 +652,67 @@ export function ProformasView() {
                                     />
                                 </div>
 
-                                {detail.filePath ? (
-                                    <div className="kaldi-no-print">
-                                        <div className="text-xs text-muted-foreground uppercase tracking-wide mb-2 font-semibold">
-                                            Attachment Document
+                                <div className="kaldi-no-print">
+                                    <div className="flex items-center justify-between mb-2">
+                                        <div className="text-xs text-muted-foreground uppercase tracking-wide font-semibold">
+                                            Attachment Document (PDF, Word, Excel, Image)
                                         </div>
-                                        <Card className="p-4">
-                                            <div className="flex items-center gap-3">
-                                                <div className="grid place-items-center h-11 w-11 rounded-lg bg-gold-50 text-gold-700 dark:bg-gold-900/40 dark:text-gold-300 shrink-0">
-                                                    <FileIcon type={detail.fileType} large />
+                                        {userCan(user, "proformas.review") && detail.filePath && (
+                                            <label className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline cursor-pointer">
+                                                {uploadingFile ? <Spinner className="h-3 w-3" /> : <Upload className="h-3 w-3" />}
+                                                {uploadingFile ? "Uploading…" : "Replace File"}
+                                                <input
+                                                    type="file"
+                                                    className="hidden"
+                                                    disabled={uploadingFile}
+                                                    onChange={(e) => {
+                                                        const f = e.target.files?.[0];
+                                                        if (f) uploadDetailAttachment(f);
+                                                        e.target.value = "";
+                                                    }}
+                                                    accept=".pdf,.jpg,.jpeg,.png,.webp,.gif,.doc,.docx,.xls,.xlsx,.csv,.txt,.ppt,.pptx"
+                                                />
+                                            </label>
+                                        )}
+                                    </div>
+                                    {detail.filePath ? (
+                                        <AttachmentPreview
+                                            filePath={detail.filePath}
+                                            fileName={detail.fileName}
+                                            fileType={detail.fileType}
+                                        />
+                                    ) : (
+                                        <Card className="p-4 border-dashed">
+                                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                                <div className="text-xs text-muted-foreground">
+                                                    No file attached yet. Attach a PDF, Word (.doc/.docx), Excel, or photo from the supplier to view it here.
                                                 </div>
-                                                <div className="min-w-0 flex-1">
-                                                    <div className="text-sm font-medium truncate">{detail.fileName}</div>
-                                                    <div className="text-xs text-muted-foreground">{detail.fileType}</div>
-                                                </div>
-                                                <a href={`/${detail.filePath}`} target="_blank" rel="noopener noreferrer">
-                                                    <Button size="sm" variant="outline">
-                                                        <Download className="h-3.5 w-3.5 mr-1" />
-                                                        Download
-                                                    </Button>
-                                                </a>
+                                                {userCan(user, "proformas.review") && (
+                                                    <label className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-medium cursor-pointer hover:opacity-90 shrink-0">
+                                                        {uploadingFile ? <Spinner className="h-3.5 w-3.5" /> : <Upload className="h-3.5 w-3.5" />}
+                                                        {uploadingFile ? "Uploading…" : "Attach Proforma File"}
+                                                        <input
+                                                            type="file"
+                                                            className="hidden"
+                                                            disabled={uploadingFile}
+                                                            onChange={(e) => {
+                                                                const f = e.target.files?.[0];
+                                                                if (f) uploadDetailAttachment(f);
+                                                                e.target.value = "";
+                                                            }}
+                                                            accept=".pdf,.jpg,.jpeg,.png,.webp,.gif,.doc,.docx,.xls,.xlsx,.csv,.txt,.ppt,.pptx"
+                                                        />
+                                                    </label>
+                                                )}
                                             </div>
-                                            {detail.fileType?.startsWith("image/") && (
-                                                <div className="mt-3 rounded-xl overflow-hidden border bg-muted/20">
-                                                    <img
-                                                        src={`/${detail.filePath}`}
-                                                        alt={detail.fileName || "proforma"}
-                                                        className="w-full h-auto max-h-[450px] object-contain mx-auto"
-                                                    />
-                                                </div>
-                                            )}
-                                            {detail.fileType === "application/pdf" && (
-                                                <div className="mt-3 rounded-xl overflow-hidden border h-96 bg-muted/20">
-                                                    <iframe
-                                                        src={`/${detail.filePath}`}
-                                                        className="w-full h-full"
-                                                        title="Proforma PDF"
-                                                    />
-                                                </div>
-                                            )}
                                         </Card>
-                                    </div>
-                                ) : (
-                                    <div>
-                                        <div className="text-xs text-muted-foreground uppercase tracking-wide mb-2 font-semibold">
-                                            Supplier Message
-                                        </div>
-                                        <Card className="p-4">
-                                            <p className="text-sm whitespace-pre-wrap">{detail.message || "(no message text)"}</p>
-                                        </Card>
-                                    </div>
-                                )}
+                                    )}
+                                </div>
 
-                                {detail.filePath && detail.message && (
+                                {detail.message && (
                                     <div>
                                         <div className="text-xs text-muted-foreground uppercase tracking-wide mb-1 font-semibold">
-                                            Caption / Message
+                                            {detail.filePath ? "Supplier Caption / Message" : "Supplier Message"}
                                         </div>
                                         <Card className="p-3 bg-muted/30">
                                             <p className="text-sm whitespace-pre-wrap">{detail.message}</p>
@@ -915,11 +985,285 @@ function ItemRows({ rows, setRows, requestItems, disabled, currency = "ETB" }) {
     );
 }
 
-function FileIcon({ type, large }) {
+function getFileKind(type, fileName, filePath) {
+    const mime = (type || "").toLowerCase();
+    const name = (fileName || filePath || "").toLowerCase();
+    const ext = name.includes(".") ? name.split(".").pop().split("?")[0] : "";
+
+    if (mime.startsWith("image/") || ["jpg", "jpeg", "png", "webp", "gif", "bmp"].includes(ext)) {
+        return { kind: "image", ext: ext || "img", label: "Image" };
+    }
+    if (mime === "application/pdf" || ext === "pdf") {
+        return { kind: "pdf", ext: "pdf", label: "PDF Document" };
+    }
+    if (
+        mime.includes("word") ||
+        mime.includes("msword") ||
+        ["doc", "docx"].includes(ext)
+    ) {
+        return { kind: "word", ext: ext || "docx", label: "Word Document" };
+    }
+    if (
+        mime.includes("spreadsheet") ||
+        mime.includes("excel") ||
+        mime === "text/csv" ||
+        ["xls", "xlsx", "csv"].includes(ext)
+    ) {
+        return { kind: "spreadsheet", ext: ext || "xlsx", label: ext === "csv" ? "CSV Sheet" : "Excel Spreadsheet" };
+    }
+    if (mime.includes("presentation") || mime.includes("powerpoint") || ["ppt", "pptx"].includes(ext)) {
+        return { kind: "office", ext: ext || "pptx", label: "Presentation" };
+    }
+    if (mime === "text/plain" || ext === "txt") {
+        return { kind: "text", ext: "txt", label: "Text Document" };
+    }
+    return { kind: "other", ext, label: type || "Document" };
+}
+
+function FileIcon({ type, fileName, large }) {
     const s = large ? "h-6 w-6" : "h-4 w-4";
-    if (type?.startsWith("image/")) return <FileImage className={s} />;
-    if (type === "application/pdf") return <FileText className={s} />;
+    const { kind } = getFileKind(type, fileName);
+    if (kind === "image") return <FileImage className={s} />;
+    if (kind === "pdf") return <FileText className={s} />;
+    if (kind === "spreadsheet") return <FileSpreadsheet className={s} />;
+    if (kind === "word") return <FileType className={s} />;
     return <File className={s} />;
+}
+
+function AttachmentPreview({ filePath, fileName, fileType }) {
+    const { kind, label } = getFileKind(fileType, fileName, filePath);
+    const fileUrl = `/${filePath.replace(/^\/+/, "")}`;
+    const [officeEngine, setOfficeEngine] = useState("office"); // 'office' | 'google'
+    const [sheetData, setSheetData] = useState(null); // { sheets: [{ name, rows }] }
+    const [textContent, setTextContent] = useState(null);
+    const [previewError, setPreviewError] = useState(null);
+    const [loadingPreview, setLoadingPreview] = useState(false);
+
+    const absoluteUrl = useMemo(() => {
+        if (typeof window === "undefined") return fileUrl;
+        return new URL(fileUrl, window.location.origin).href;
+    }, [fileUrl]);
+
+    const isLocalhost = useMemo(() => {
+        if (typeof window === "undefined") return false;
+        return ["localhost", "127.0.0.1"].includes(window.location.hostname);
+    }, []);
+
+    useEffect(() => {
+        let cancelled = false;
+        setSheetData(null);
+        setTextContent(null);
+        setPreviewError(null);
+
+        if (kind === "spreadsheet") {
+            setLoadingPreview(true);
+            (async () => {
+                try {
+                    const [res, XLSX] = await Promise.all([fetch(fileUrl), import("xlsx")]);
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    const buf = await res.arrayBuffer();
+                    const wb = XLSX.read(buf, { type: "array" });
+                    const sheets = wb.SheetNames.slice(0, 5).map((name) => ({
+                        name,
+                        rows: XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: "" }).slice(0, 100),
+                    }));
+                    if (!cancelled) setSheetData({ sheets, activeIdx: 0 });
+                } catch (e) {
+                    if (!cancelled) setPreviewError(e.message || "Could not preview spreadsheet");
+                } finally {
+                    if (!cancelled) setLoadingPreview(false);
+                }
+            })();
+        } else if (kind === "text") {
+            setLoadingPreview(true);
+            fetch(fileUrl)
+                .then((r) => {
+                    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                    return r.text();
+                })
+                .then((t) => {
+                    if (!cancelled) setTextContent(t);
+                })
+                .catch((e) => {
+                    if (!cancelled) setPreviewError(e.message || "Could not load text file");
+                })
+                .finally(() => {
+                    if (!cancelled) setLoadingPreview(false);
+                });
+        }
+
+        return () => {
+            cancelled = true;
+        };
+    }, [fileUrl, kind]);
+
+    const officeEmbedUrl =
+        officeEngine === "google"
+            ? `https://docs.google.com/gview?url=${encodeURIComponent(absoluteUrl)}&embedded=true`
+            : `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(absoluteUrl)}`;
+
+    return (
+        <Card className="p-4">
+            <div className="flex items-center gap-3 flex-wrap">
+                <div className="grid place-items-center h-11 w-11 rounded-lg bg-gold-50 text-gold-700 dark:bg-gold-900/40 dark:text-gold-300 shrink-0">
+                    <FileIcon type={fileType} fileName={fileName} large />
+                </div>
+                <div className="min-w-0 flex-1">
+                    <div className="text-sm font-medium truncate">{fileName || "Attached Proforma"}</div>
+                    <div className="text-xs text-muted-foreground">{label}</div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                    <a href={fileUrl} target="_blank" rel="noopener noreferrer">
+                        <Button size="sm" variant="outline">
+                            <ExternalLink className="h-3.5 w-3.5 mr-1" />
+                            Open
+                        </Button>
+                    </a>
+                    <a href={fileUrl} download={fileName || true}>
+                        <Button size="sm" variant="outline">
+                            <Download className="h-3.5 w-3.5 mr-1" />
+                            Download
+                        </Button>
+                    </a>
+                </div>
+            </div>
+
+            {kind === "image" && (
+                <div className="mt-3 rounded-xl overflow-hidden border bg-muted/20">
+                    <img
+                        src={fileUrl}
+                        alt={fileName || "proforma"}
+                        className="w-full h-auto max-h-[520px] object-contain mx-auto"
+                    />
+                </div>
+            )}
+
+            {kind === "pdf" && (
+                <div className="mt-3 rounded-xl overflow-hidden border h-[520px] bg-muted/20">
+                    <iframe
+                        src={fileUrl}
+                        className="w-full h-full border-0"
+                        title={fileName || "Proforma PDF"}
+                    />
+                </div>
+            )}
+
+            {(kind === "word" || kind === "office") && (
+                <div className="mt-3 space-y-2">
+                    {isLocalhost ? (
+                        <div className="rounded-xl border bg-muted/20 p-4 text-xs text-muted-foreground">
+                            Word/Office preview uses Microsoft Office Online on the live domain. Use <b>Open</b> or <b>Download</b> above when testing locally.
+                        </div>
+                    ) : (
+                        <>
+                            <div className="flex items-center justify-between text-[11px] text-muted-foreground px-1">
+                                <span>Document Preview</span>
+                                <div className="flex items-center gap-1">
+                                    <span>Viewer:</span>
+                                    <button
+                                        type="button"
+                                        onClick={() => setOfficeEngine("office")}
+                                        className={cn(
+                                            "px-2 py-0.5 rounded border text-[11px]",
+                                            officeEngine === "office"
+                                                ? "bg-primary text-primary-foreground border-primary"
+                                                : "bg-background hover:bg-accent"
+                                        )}
+                                    >
+                                        Microsoft Office
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setOfficeEngine("google")}
+                                        className={cn(
+                                            "px-2 py-0.5 rounded border text-[11px]",
+                                            officeEngine === "google"
+                                                ? "bg-primary text-primary-foreground border-primary"
+                                                : "bg-background hover:bg-accent"
+                                        )}
+                                    >
+                                        Google Docs
+                                    </button>
+                                </div>
+                            </div>
+                            <div className="rounded-xl overflow-hidden border h-[520px] bg-white">
+                                <iframe
+                                    key={officeEmbedUrl}
+                                    src={officeEmbedUrl}
+                                    className="w-full h-full border-0"
+                                    title={fileName || "Word Document Preview"}
+                                />
+                            </div>
+                        </>
+                    )}
+                </div>
+            )}
+
+            {kind === "spreadsheet" && (
+                <div className="mt-3">
+                    {loadingPreview ? (
+                        <div className="rounded-xl border p-6 text-center text-xs text-muted-foreground">
+                            <Spinner className="h-4 w-4 inline mr-2" />
+                            Loading spreadsheet preview…
+                        </div>
+                    ) : previewError ? (
+                        <div className="rounded-xl border p-4 text-xs text-rose-600">{previewError}</div>
+                    ) : sheetData?.sheets?.length > 0 ? (
+                        <div className="rounded-xl border overflow-hidden bg-background">
+                            {sheetData.sheets.length > 1 && (
+                                <div className="flex gap-1 p-2 border-b bg-muted/30 overflow-x-auto">
+                                    {sheetData.sheets.map((s, idx) => (
+                                        <button
+                                            key={s.name}
+                                            type="button"
+                                            onClick={() => setSheetData({ ...sheetData, activeIdx: idx })}
+                                            className={cn(
+                                                "px-2.5 py-1 rounded text-xs font-medium",
+                                                sheetData.activeIdx === idx
+                                                    ? "bg-primary text-primary-foreground"
+                                                    : "bg-card text-muted-foreground hover:text-foreground border"
+                                            )}
+                                        >
+                                            {s.name}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                            <div className="max-h-96 overflow-auto">
+                                <table className="w-full text-xs border-collapse">
+                                    <tbody>
+                                        {(sheetData.sheets[sheetData.activeIdx]?.rows || []).map((row, ri) => (
+                                            <tr key={ri} className={ri === 0 ? "bg-muted/60 font-semibold" : "border-t border-border/50"}>
+                                                {row.map((cell, ci) => (
+                                                    <td key={ci} className="px-2.5 py-1.5 border-r border-border/40 whitespace-nowrap">
+                                                        {String(cell ?? "")}
+                                                    </td>
+                                                ))}
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    ) : null}
+                </div>
+            )}
+
+            {kind === "text" && (
+                <div className="mt-3">
+                    {loadingPreview ? (
+                        <div className="rounded-xl border p-4 text-xs text-muted-foreground">Loading text preview…</div>
+                    ) : previewError ? (
+                        <div className="rounded-xl border p-4 text-xs text-rose-600">{previewError}</div>
+                    ) : (
+                        <pre className="rounded-xl border bg-muted/20 p-3 text-xs whitespace-pre-wrap max-h-96 overflow-auto font-mono">
+                            {textContent}
+                        </pre>
+                    )}
+                </div>
+            )}
+        </Card>
+    );
 }
 
 function CompareDialog({ open, onOpenChange, proformas, onClear, onView, onReload }) {
@@ -1438,6 +1782,7 @@ function ManualEntryDialog({ open, onOpenChange, suppliers, onDone }) {
     const [requestId, setRequestId] = useState("");
     const [requestItems, setRequestItems] = useState([]);
     const [message, setMessage] = useState("");
+    const [totalAmount, setTotalAmount] = useState("");
     const [notes, setNotes] = useState("");
     const [file, setFile] = useState(null);
     const [items, setItems] = useState([]);
@@ -1445,23 +1790,27 @@ function ManualEntryDialog({ open, onOpenChange, suppliers, onDone }) {
 
     useEffect(() => {
         if (!open) {
-            setSupplierId(""); setRequestId(""); setMessage(""); setNotes(""); setFile(null); setItems([]);
-        }
-    }, [open]);
-
-    useEffect(() => {
-        if (!supplierId) {
-            setAvailableRequests([]);
-            setRequestId("");
+            setSupplierId(""); setRequestId(""); setMessage(""); setTotalAmount(""); setNotes(""); setFile(null); setItems([]);
             return;
         }
-        api(`/api/proforma-requests?status=sent`).then((reqs) => {
-            const list = Array.isArray(reqs) ? reqs : (reqs.data || []);
-            const open = list.filter((r) => !(r.respondedSupplierIds || []).map(Number).includes(Number(supplierId)));
-            setAvailableRequests(open);
-            setRequestId(open[0]?.id ? String(open[0].id) : "");
-        }).catch(() => {});
-    }, [supplierId]);
+        api(`/api/proforma-requests?perPage=100`)
+            .then((reqs) => {
+                const list = Array.isArray(reqs) ? reqs : (reqs.data || []);
+                const openReqs = list.filter((r) => !["closed", "cancelled"].includes(r.status));
+                setAvailableRequests(openReqs);
+            })
+            .catch(() => {});
+    }, [open]);
+
+    const sortedRequests = useMemo(() => {
+        if (!supplierId) return availableRequests;
+        const sid = Number(supplierId);
+        return [...availableRequests].sort((a, b) => {
+            const aResp = (a.respondedSupplierIds || []).map(Number).includes(sid) ? 1 : 0;
+            const bResp = (b.respondedSupplierIds || []).map(Number).includes(sid) ? 1 : 0;
+            return aResp - bResp;
+        });
+    }, [availableRequests, supplierId]);
 
     useEffect(() => {
         if (!requestId) {
@@ -1476,7 +1825,7 @@ function ManualEntryDialog({ open, onOpenChange, suppliers, onDone }) {
                 itemName: ri.itemName || "",
                 quantity: Number(ri.quantity) || 1,
                 unit: ri.unit || "pcs",
-                unitPrice: 0,
+                unitPrice: "",
             })));
         }).catch(() => {
             setRequestItems([]);
@@ -1489,6 +1838,15 @@ function ManualEntryDialog({ open, onOpenChange, suppliers, onDone }) {
             toast({ title: "Select a supplier and request", variant: "destructive" });
             return;
         }
+        const pricedItems = items.filter((r) => r.itemName?.trim() && r.unitPrice !== "" && Number(r.unitPrice) > 0);
+        if (!file && !message.trim() && !totalAmount && pricedItems.length === 0) {
+            toast({
+                title: "Attach a proforma file or enter quote details",
+                description: "Upload a PDF/Word/photo, enter a total amount, or fill item prices.",
+                variant: "destructive",
+            });
+            return;
+        }
         setSaving(true);
         try {
             const form = new FormData();
@@ -1496,15 +1854,14 @@ function ManualEntryDialog({ open, onOpenChange, suppliers, onDone }) {
             form.append("requestId", requestId);
             if (message.trim()) form.append("message", message.trim());
             if (notes.trim()) form.append("notes", notes.trim());
+            if (totalAmount !== "" && !isNaN(Number(totalAmount))) form.append("totalAmount", String(Number(totalAmount)));
             if (file) form.append("file", file);
-            items
-                .filter((r) => r.itemName?.trim())
-                .forEach((r, i) => {
-                    form.append(`items[${i}][itemName]`, r.itemName);
-                    form.append(`items[${i}][quantity]`, String(Number(r.quantity) || 0));
-                    form.append(`items[${i}][unit]`, r.unit || "pcs");
-                    form.append(`items[${i}][unitPrice]`, String(Number(r.unitPrice) || 0));
-                });
+            pricedItems.forEach((r, i) => {
+                form.append(`items[${i}][itemName]`, r.itemName);
+                form.append(`items[${i}][quantity]`, String(Number(r.quantity) || 0));
+                form.append(`items[${i}][unit]`, r.unit || "pcs");
+                form.append(`items[${i}][unitPrice]`, String(Number(r.unitPrice) || 0));
+            });
 
             const res = await fetch("/api/proformas/manual", {
                 method: "POST",
@@ -1517,7 +1874,7 @@ function ManualEntryDialog({ open, onOpenChange, suppliers, onDone }) {
                 throw new Error(j.error || j.message || `Request failed (${res.status})`);
             }
 
-            toast({ title: "Response logged", description: "Recorded as a manual proforma." });
+            toast({ title: "Proforma saved", description: file ? `Attached ${file.name}` : "Proforma quotation recorded." });
             onDone();
         } catch (e) {
             toast({ title: "Failed", description: e.message, variant: "destructive" });
@@ -1528,21 +1885,21 @@ function ManualEntryDialog({ open, onOpenChange, suppliers, onDone }) {
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col p-6 sm:p-8 overflow-hidden">
+            <DialogContent className="max-w-3xl max-h-[90vh] flex flex-col p-6 sm:p-8 overflow-hidden">
                 <DialogHeader className="shrink-0">
                     <DialogTitle className="flex items-center gap-2 text-lg font-bold">
-                        <PhoneCall className="h-5 w-5 text-brand-600 dark:text-gold-400" />
-                        Log Manual Supplier Response
+                        <Upload className="h-5 w-5 text-brand-600 dark:text-gold-400" />
+                        Attach / Save Supplier Proforma
                     </DialogTitle>
                     <DialogDescription className="text-xs text-muted-foreground">
-                        Record a proforma response received outside Telegram (phone call, email, or physical document).
+                        Quickly attach a supplier's PDF, Word, Excel, or image proforma, or enter line-item prices.
                     </DialogDescription>
                 </DialogHeader>
 
                 <div className="flex-1 overflow-y-auto space-y-4 pr-1 py-2">
                     <div className="grid sm:grid-cols-2 gap-4">
                         <div>
-                            <Label className="text-xs font-medium mb-1.5 block">Supplier *</Label>
+                            <Label className="text-xs font-medium mb-1.5 block">1. Supplier *</Label>
                             <Select value={supplierId} onValueChange={setSupplierId}>
                                 <SelectTrigger>
                                     <SelectValue placeholder="Choose a supplier…" />
@@ -1557,51 +1914,85 @@ function ManualEntryDialog({ open, onOpenChange, suppliers, onDone }) {
                             </Select>
                         </div>
                         <div>
-                            <Label className="text-xs font-medium mb-1.5 block">Request *</Label>
-                            <Select value={String(requestId || "")} onValueChange={setRequestId} disabled={!supplierId || availableRequests.length === 0}>
+                            <Label className="text-xs font-medium mb-1.5 block">2. Proforma Request (RFQ) *</Label>
+                            <Select value={String(requestId || "")} onValueChange={setRequestId} disabled={sortedRequests.length === 0}>
                                 <SelectTrigger>
-                                    <SelectValue placeholder={supplierId ? "Choose a request…" : "Select supplier first"} />
+                                    <SelectValue placeholder={sortedRequests.length ? "Choose an open RFQ…" : "No open RFQs"} />
                                 </SelectTrigger>
                                 <SelectContent>
-                                    {availableRequests.map((r) => (
-                                        <SelectItem key={r.id} value={String(r.id)}>
-                                            {r.referenceNo} — {r.title}
-                                        </SelectItem>
-                                    ))}
+                                    {sortedRequests.map((r) => {
+                                        const alreadyQuoted = supplierId && (r.respondedSupplierIds || []).map(Number).includes(Number(supplierId));
+                                        return (
+                                            <SelectItem key={r.id} value={String(r.id)}>
+                                                {r.referenceNo} — {r.title}{alreadyQuoted ? " (Quoted)" : ""}
+                                            </SelectItem>
+                                        );
+                                    })}
                                 </SelectContent>
                             </Select>
                         </div>
                     </div>
 
                     <div>
-                        <Label className="text-xs font-medium mb-1.5 block">Line Items</Label>
-                        <ItemRows rows={items} setRows={setItems} requestItems={requestItems} disabled={false} />
-                    </div>
-
-                    <div>
-                        <Label className="text-xs font-medium mb-1.5 block">Message / Quote Summary</Label>
-                        <Textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={3} placeholder="What the supplier quoted…" />
-                    </div>
-
-                    <div>
-                        <Label className="text-xs font-medium mb-1.5 block">Attachment (optional)</Label>
+                        <Label className="text-xs font-medium mb-1.5 block">3. Attach Proforma Document (PDF, Word, Excel, Image)</Label>
                         <div className="flex items-center gap-2">
-                            <label className="flex-1 flex items-center gap-2 border rounded-md px-3 py-2 text-sm cursor-pointer hover:bg-accent transition-colors">
-                                <Paperclip className="h-4 w-4 text-muted-foreground" />
-                                <span className="truncate text-muted-foreground">{file ? file.name : "Attach a PDF, image, or document…"}</span>
-                                <input type="file" className="hidden" onChange={(e) => setFile(e.target.files?.[0] || null)} accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx" />
+                            <label className={cn(
+                                "flex-1 flex items-center justify-center gap-2.5 border-2 border-dashed rounded-xl px-4 py-4 text-sm cursor-pointer transition-colors",
+                                file
+                                    ? "border-primary bg-primary/5 text-foreground font-medium"
+                                    : "border-border hover:border-primary/50 hover:bg-accent/40 text-muted-foreground"
+                            )}>
+                                <Upload className="h-4 w-4 text-primary shrink-0" />
+                                <span className="truncate">
+                                    {file ? file.name : "Click to attach PDF, Word (.doc/.docx), Excel, or Photo…"}
+                                </span>
+                                <input
+                                    type="file"
+                                    className="hidden"
+                                    onChange={(e) => setFile(e.target.files?.[0] || null)}
+                                    accept=".pdf,.jpg,.jpeg,.png,.webp,.gif,.doc,.docx,.xls,.xlsx,.csv,.txt,.ppt,.pptx"
+                                />
                             </label>
                             {file && (
-                                <Button type="button" variant="ghost" size="icon" onClick={() => setFile(null)}>
+                                <Button type="button" variant="ghost" size="icon" onClick={() => setFile(null)} title="Remove file">
                                     <X className="h-4 w-4" />
                                 </Button>
                             )}
                         </div>
                     </div>
 
+                    <div className="grid sm:grid-cols-2 gap-4">
+                        <div>
+                            <Label className="text-xs font-medium mb-1.5 block">Quick Total Amount (ETB, optional)</Label>
+                            <Input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                value={totalAmount}
+                                onChange={(e) => setTotalAmount(e.target.value)}
+                                placeholder="e.g. 25000 (auto-calculated if line prices filled)"
+                            />
+                        </div>
+                        <div>
+                            <Label className="text-xs font-medium mb-1.5 block">Summary / Notes (optional)</Label>
+                            <Input
+                                value={message}
+                                onChange={(e) => setMessage(e.target.value)}
+                                placeholder="Delivery date, payment terms, or supplier note…"
+                            />
+                        </div>
+                    </div>
+
+                    {requestId && (
+                        <div>
+                            <Label className="text-xs font-medium mb-1.5 block">Line Item Prices (optional — leave blank if attaching document only)</Label>
+                            <ItemRows rows={items} setRows={setItems} requestItems={requestItems} disabled={false} />
+                        </div>
+                    )}
+
                     <div>
-                        <Label className="text-xs font-medium mb-1.5 block">Internal Notes</Label>
-                        <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} placeholder="How this was received, who took the call…" />
+                        <Label className="text-xs font-medium mb-1.5 block">Internal Notes (optional)</Label>
+                        <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Received via email, physical paper, or WhatsApp…" />
                     </div>
                 </div>
 
@@ -1611,7 +2002,7 @@ function ManualEntryDialog({ open, onOpenChange, suppliers, onDone }) {
                     </Button>
                     <Button onClick={submit} disabled={saving || !supplierId || !requestId}>
                         {saving && <Spinner className="h-4 w-4 mr-1" />}
-                        Log Response
+                        Save Proforma
                     </Button>
                 </DialogFooter>
             </DialogContent>

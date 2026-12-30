@@ -89,9 +89,8 @@ class TelegramMessages
             $msg .= "<b>የመጨረሻ ቀን፦</b> {$deadline}\n\n";
             $msg .= "📋 <b>የተጠየቁ ዕቃዎች፦</b>\n{$items}\n\n";
             $msg .= "💡 <b>ዋጋ ለመላክ፦</b>\n";
-            $msg .= "የእያንዳንዱን እቃ ዋጋ በዚህ መልክ ይመልሱ፦\n";
-            $msg .= "ምሳሌ፦ <code>1: 450, 2: 120</code>\n";
-            $msg .= "(ወይም የዋጋ ማቅረቢያ ሰነድ / ፎቶ ይላኩ)\n\n";
+            $msg .= "• <b>PDF፣ Word፣ Excel ወይም ፎቶ</b> ፕሮፎርማዎን በቀጥታ ይላኩ፣ <b>ወይም</b>\n";
+            $msg .= "• የእያንዳንዱን እቃ ዋጋ ይጻፉ (ምሳሌ፦ <code>1: 450, 2: 120</code>)\n\n";
             $msg .= "🔒 <i>ይህ ከካልዲስ ቡና ኦፊሴላዊ የግዥ ስርዓት የተላከ ህጋዊ ጥያቄ ነው።</i>\n";
             $msg .= "እናመሰግናለን!";
 
@@ -105,10 +104,9 @@ class TelegramMessages
         $msg .= "<b>Terms:</b> {$paymentTerms}\n";
         $msg .= "<b>Deadline:</b> {$deadline}\n\n";
         $msg .= "📋 <b>Requested Items:</b>\n{$items}\n\n";
-        $msg .= "💡 <b>How to Submit Price:</b>\n";
-        $msg .= "Reply directly with your unit prices:\n";
-        $msg .= "Example: <code>1: 450, 2: 120</code>\n";
-        $msg .= "(or attach a PDF quotation / photo)\n\n";
+        $msg .= "💡 <b>How to Submit Your Proforma:</b>\n";
+        $msg .= "• Simply <b>attach your PDF, Word, Excel, or Photo</b>, <b>OR</b>\n";
+        $msg .= "• Reply with unit prices (Example: <code>1: 450, 2: 120</code>)\n\n";
         $msg .= "🔒 <i>Verified official Kaldi's Coffee procurement request.</i>\n";
         $msg .= "Thank you!";
 

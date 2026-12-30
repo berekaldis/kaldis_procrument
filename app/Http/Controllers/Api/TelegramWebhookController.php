@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Proforma;
 use App\Models\ProformaRequest;
 use App\Models\ProformaRequestSupplier;
 use App\Models\Supplier;
@@ -248,20 +249,41 @@ class TelegramWebhookController extends Controller
 
     private function handleProformaSubmission(Supplier $supplier, TelegramSession $session, array $message, string $text, string $lang): void
     {
+        if ($text === '' && empty($message['document']) && empty($message['photo'])) {
+            return;
+        }
+
+        $hasAttachment = ! empty($message['document']) || ! empty($message['photo']);
+
         $candidates = ProformaRequestSupplier::with('request')
             ->where('supplier_id', $supplier->id)
             ->where('status', 'notified')
             ->get()
-            ->filter(fn ($rs) => $rs->request !== null)
+            ->filter(fn ($rs) => $rs->request !== null && ! in_array($rs->request->status, ['closed', 'cancelled'], true))
             ->values();
+
+        // Fallback: if the supplier already sent an earlier message (e.g. greeting/name)
+        // and is now attaching their PDF/Word/photo or sending prices for an open RFQ,
+        // match open invited requests instead of rejecting the file.
+        if ($candidates->isEmpty()) {
+            $candidates = ProformaRequestSupplier::with('request')
+                ->where('supplier_id', $supplier->id)
+                ->where('status', 'responded')
+                ->get()
+                ->filter(fn ($rs) => $rs->request !== null && in_array($rs->request->status, ['sent', 'partially_received', 'received'], true))
+                ->sortByDesc('updated_at')
+                ->values();
+
+            // If there are multiple open responded requests and the incoming message
+            // only has plain text without an attachment, only allow follow-up when clear
+            if ($candidates->count() > 1 && ! $hasAttachment) {
+                $candidates = $candidates->take(1);
+            }
+        }
 
         if ($candidates->isEmpty()) {
             $this->telegram->sendRaw($supplier->telegram_chat_id, TelegramMessages::get('no_open_request', $lang));
 
-            return;
-        }
-
-        if ($text === '' && empty($message['document']) && empty($message['photo'])) {
             return;
         }
 
@@ -419,22 +441,50 @@ class TelegramWebhookController extends Controller
 
         $extracted = $this->extractPricedItems($pr, $text);
 
-        $attributes = [
-            'reference_no' => 'TG-'.strtoupper(substr(md5(uniqid('', true)), 0, 8)),
-            'message' => $text !== '' ? $text : null,
-            'file_path' => $filePath,
-            'file_name' => $fileName,
-            'file_type' => $fileType,
-            'telegram_message_id' => (string) ($message['message_id'] ?? ''),
-            'received_via' => 'telegram',
-        ];
+        // If this supplier already sent a text-only proforma (no file) for this request
+        // and is now sending an attachment or priced line items, attach directly onto it.
+        $existingIncomplete = Proforma::where('request_id', $pr->id)
+            ->where('supplier_id', $supplier->id)
+            ->whereNull('file_path')
+            ->orderByDesc('id')
+            ->first();
 
-        if (! empty($extracted['items'])) {
-            $attributes['items'] = $extracted['items'];
-            $attributes['total_amount'] = $extracted['total_amount'];
+        if ($existingIncomplete && ($filePath !== null || (empty($existingIncomplete->items) && ! empty($extracted['items'])))) {
+            $updates = [
+                'received_at' => now(),
+            ];
+            if ($filePath !== null) {
+                $updates['file_path'] = $filePath;
+                $updates['file_name'] = $fileName;
+                $updates['file_type'] = $fileType;
+            }
+            if ($text !== '') {
+                $updates['message'] = trim(($existingIncomplete->message ? $existingIncomplete->message."\n" : '').$text);
+            }
+            if (! empty($extracted['items'])) {
+                $updates['items'] = $extracted['items'];
+                $updates['total_amount'] = $extracted['total_amount'];
+            }
+            $existingIncomplete->update($updates);
+            $proforma = $existingIncomplete->fresh();
+        } else {
+            $attributes = [
+                'reference_no' => 'TG-'.strtoupper(substr(md5(uniqid('', true)), 0, 8)),
+                'message' => $text !== '' ? $text : null,
+                'file_path' => $filePath,
+                'file_name' => $fileName,
+                'file_type' => $fileType,
+                'telegram_message_id' => (string) ($message['message_id'] ?? ''),
+                'received_via' => 'telegram',
+            ];
+
+            if (! empty($extracted['items'])) {
+                $attributes['items'] = $extracted['items'];
+                $attributes['total_amount'] = $extracted['total_amount'];
+            }
+
+            $proforma = $this->ingest->receive($pr, $supplier, $attributes, $supplier->legal_name.' (via Telegram)');
         }
-
-        $proforma = $this->ingest->receive($pr, $supplier, $attributes, $supplier->legal_name.' (via Telegram)');
 
         if (! empty($extracted['items']) && $extracted['total_amount'] > 0) {
             $itemBreakdown = '';
@@ -480,8 +530,29 @@ class TelegramWebhookController extends Controller
             mkdir($dir, 0755, true);
         }
 
-        file_put_contents($dir.DIRECTORY_SEPARATOR.$stored, $download['contents']);
+        $dest = $dir.DIRECTORY_SEPARATOR.$stored;
+        file_put_contents($dest, $download['contents']);
+        @chmod($dest, 0644);
 
-        return ['proformas/'.$stored, $original, $download['mimeType']];
+        $mime = $download['mimeType'];
+        if (! $mime || $mime === 'application/octet-stream') {
+            $ext = strtolower(pathinfo($original, PATHINFO_EXTENSION) ?: $fallbackExt);
+            $mime = match ($ext) {
+                'pdf' => 'application/pdf',
+                'jpg', 'jpeg' => 'image/jpeg',
+                'png' => 'image/png',
+                'webp' => 'image/webp',
+                'gif' => 'image/gif',
+                'doc' => 'application/msword',
+                'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                'xls' => 'application/vnd.ms-excel',
+                'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                'csv' => 'text/csv',
+                'txt' => 'text/plain',
+                default => $mime ?: 'application/octet-stream',
+            };
+        }
+
+        return ['proformas/'.$stored, $original, $mime];
     }
 }

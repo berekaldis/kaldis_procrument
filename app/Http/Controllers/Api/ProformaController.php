@@ -116,13 +116,25 @@ class ProformaController extends Controller
             $file = $request->file('file');
             $fileName = $file->getClientOriginalName();
             $stored = Str::random(12).'_'.preg_replace('/[^A-Za-z0-9._-]/', '_', $fileName);
-            $file->move(public_path('proformas'), $stored);
+            $dir = public_path('proformas');
+            if (! is_dir($dir)) {
+                mkdir($dir, 0755, true);
+            }
+            $file->move($dir, $stored);
+            @chmod($dir.DIRECTORY_SEPARATOR.$stored, 0644);
             $filePath = 'proformas/'.$stored;
-            $fileType = $file->getClientMimeType();
+            $fileType = $this->resolveMimeType($fileName, $file->getClientMimeType());
         }
 
         $items = $data['items'] ?? null;
-        $totalAmount = $items ? collect($items)->sum(fn ($i) => (float) $i['quantity'] * (float) $i['unitPrice']) : null;
+        $hasPricedItem = $items && collect($items)->contains(fn ($i) => (float) ($i['unitPrice'] ?? 0) > 0);
+        if ($hasPricedItem) {
+            $totalAmount = collect($items)->sum(fn ($i) => (float) $i['quantity'] * (float) $i['unitPrice']);
+        } elseif (isset($data['totalAmount']) && $data['totalAmount'] !== null && $data['totalAmount'] !== '') {
+            $totalAmount = (float) $data['totalAmount'];
+        } else {
+            $totalAmount = null;
+        }
 
         $p = $this->ingest->receive($pr, $supplier, [
             'reference_no' => 'MAN-'.strtoupper(substr(md5(uniqid('', true)), 0, 8)),
@@ -132,11 +144,75 @@ class ProformaController extends Controller
             'file_type' => $fileType,
             'received_via' => 'manual',
             'notes' => $data['notes'] ?? null,
-            'items' => $items,
+            'items' => $hasPricedItem ? $items : null,
             'total_amount' => $totalAmount,
+            'currency' => $data['currency'] ?? 'ETB',
         ], $user->name);
 
         return response()->json($this->serialize($p->fresh(['supplier', 'request'])), 201);
+    }
+
+    public function uploadAttachment(Request $request, int $id): JsonResponse
+    {
+        $request->validate([
+            'file' => ['required', 'file', 'max:15360', 'extensions:pdf,jpg,jpeg,png,webp,gif,doc,docx,xls,xlsx,csv,txt,ppt,pptx'],
+        ]);
+
+        $p = Proforma::findOrFail($id);
+        $file = $request->file('file');
+        $fileName = $file->getClientOriginalName();
+        $stored = Str::random(12).'_'.preg_replace('/[^A-Za-z0-9._-]/', '_', $fileName);
+        $dir = public_path('proformas');
+        if (! is_dir($dir)) {
+            mkdir($dir, 0755, true);
+        }
+        $file->move($dir, $stored);
+        @chmod($dir.DIRECTORY_SEPARATOR.$stored, 0644);
+
+        $filePath = 'proformas/'.$stored;
+        $fileType = $this->resolveMimeType($fileName, $file->getClientMimeType());
+
+        $p->update([
+            'file_name' => $fileName,
+            'file_path' => $filePath,
+            'file_type' => $fileType,
+        ]);
+
+        $this->audit->log(
+            $request->user()->name,
+            'proforma',
+            (string) $p->id,
+            'attachment_uploaded',
+            sprintf('Attached file "%s" to proforma #%d', $fileName, $p->id),
+        );
+
+        return response()->json($this->serialize($p->fresh(['supplier', 'request.items']), true));
+    }
+
+    private function resolveMimeType(string $fileName, ?string $clientMime): string
+    {
+        if ($clientMime && $clientMime !== 'application/octet-stream') {
+            return $clientMime;
+        }
+
+        $ext = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
+
+        return match ($ext) {
+            'pdf' => 'application/pdf',
+            'jpg', 'jpeg' => 'image/jpeg',
+            'png' => 'image/png',
+            'webp' => 'image/webp',
+            'gif' => 'image/gif',
+            'doc' => 'application/msword',
+            'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'xls' => 'application/vnd.ms-excel',
+            'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'ppt' => 'application/vnd.ms-powerpoint',
+            'pptx' => 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+            'csv' => 'text/csv',
+            'txt' => 'text/plain',
+            default => $clientMime ?: 'application/octet-stream',
+        };
     }
 
     public function destroy(Request $request, int $id): JsonResponse

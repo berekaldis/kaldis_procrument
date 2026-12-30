@@ -103,6 +103,8 @@ Route::prefix('api')->group(function () {
             ->whereNumber('id')->middleware('permission:proformas.delete');
         Route::post('/proformas/manual', [ProformaController::class, 'manual'])
             ->middleware('permission:proformas.review');
+        Route::post('/proformas/{id}/attachment', [ProformaController::class, 'uploadAttachment'])
+            ->whereNumber('id')->middleware('permission:proformas.edit,proformas.review');
 
         // Users (admin)
         Route::get('/users', [UserController::class, 'index'])->middleware('permission:users.manage');
